@@ -1,39 +1,48 @@
-import React from 'react';
+import React, { useState } from 'react';
 import Hero from '../components/Home/Hero.jsx';
 import Categories from '../components/Home/Categories.jsx';
-import PromoBanners from '../components/Home/PromoBanners.jsx';
 import FeaturedRestaurants from '../components/Home/FeaturedRestaurants.jsx';
-import AppDownload from '../components/Home/AppDownload.jsx';
 import Footer from '../components/Home/Footer.jsx';
 
 export default function Home({ onRestaurantSelect, currentLocation }) {
+    const [searchQuery, setSearchQuery] = useState('');
+    const [selectedCategories, setSelectedCategories] = useState([]);
+
+    const handleSearchSubmit = (query) => {
+        setSearchQuery(query);
+        const section = document.getElementById('restaurants-section');
+        if (section) {
+            section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    };
+
+    const handleResetFilters = () => {
+        setSearchQuery('');
+        setSelectedCategories([]);
+    };
+
     return (
-        <div className="min-h-screen bg-white" dir="rtl">
-            {/*
-               ✅ نوار ناوبری و هدر کاملاً حذف شدند.
-               چون هدر اصلی را در App.jsx گذاشتیم و به صورت سراسری بالا رندر می‌شود.
-            */}
+        <main id="top" className="min-h-screen bg-canvas text-ink" dir="rtl">
+            <Hero
+                currentLocation={currentLocation}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                onSearchSubmit={handleSearchSubmit}
+            />
 
-            {/* بخش هیرو متصل به آدرس انتخابی کاربر از کامپوننت مادر */}
-            <Hero currentLocation={currentLocation} />
+            <Categories
+                selectedCategories={selectedCategories}
+                onSelectCategories={setSelectedCategories}
+            />
 
-            {/* محتوای اصلی صفحه */}
-            <div className="space-y-12 pb-16">
-                {/* بخش دسته‌بندی‌ها */}
-                <Categories />
+            <FeaturedRestaurants
+                onRestaurantSelect={onRestaurantSelect}
+                searchQuery={searchQuery}
+                selectedCategories={selectedCategories}
+                onResetFilters={handleResetFilters}
+            />
 
-                {/* بنرهای تخفیف ویژه */}
-                <PromoBanners />
-
-                {/* رستوران‌های برگزیده */}
-                <FeaturedRestaurants onRestaurantSelect={onRestaurantSelect} />
-
-                {/* بخش دانلود اپلیکیشن */}
-                <AppDownload />
-            </div>
-
-            {/* فوتر سایت */}
             <Footer />
-        </div>
+        </main>
     );
 }

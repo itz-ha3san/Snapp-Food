@@ -1,8 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import {
-    X, ShoppingBag, Plus, Minus, CreditCard, ArrowLeft,
-    Trash2, MessageSquare, AlertTriangle, Loader2
+    X,
+    ShoppingBag,
+    Plus,
+    Minus,
+    CreditCard,
+    Trash2,
+    MessageSquare,
+    AlertCircle,
+    CheckCircle2
 } from 'lucide-react';
+
+const FREE_DELIVERY_THRESHOLD = 150000;
+const BASE_DELIVERY_FEE = 25000;
 
 export default function CartDrawer({
                                        isOpen,
@@ -13,35 +23,27 @@ export default function CartDrawer({
                                        onRemove,
                                        user,
                                        onOpenAuth,
-                                       onGoToCheckout,
-                                       currentRestaurantId
+                                       onGoToCheckout
                                    }) {
-    // ---- وضعیت‌های داخلی کامپوننت ----
     const [couponCode, setCouponCode] = useState('');
     const [isCouponApplied, setIsCouponApplied] = useState(false);
     const [couponDiscount, setCouponDiscount] = useState(0);
-    const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
-
+    const [couponFeedback, setCouponFeedback] = useState({ type: '', text: '' });
     const [itemNotes, setItemNotes] = useState({});
     const [activeNoteId, setActiveNoteId] = useState(null);
 
-    const [isSubmitting, setIsSubmitting] = useState(false);
+    const totalItemsCount = cart.reduce((acc, item) => acc + item.count, 0);
+    const itemsPrice = cart.reduce((acc, item) => acc + item.price * item.count, 0);
+    const isCartEmpty = cart.length === 0;
 
-    // ---- محاسبات مالی ----
-    const totalItemsCount = cart?.reduce((acc, item) => acc + item.count, 0) || 0;
-    const itemsPrice = cart?.reduce((acc, item) => acc + (item.price * item.count), 0) || 0;
+    // اصلاح باگ محاسبه هزینه ارسال در سفارش‌های واجد ارسال رایگان
+    const isFreeDelivery = itemsPrice >= FREE_DELIVERY_THRESHOLD;
+    const effectiveDeliveryFee = isCartEmpty || isFreeDelivery ? 0 : BASE_DELIVERY_FEE;
+    const remainingForFreeDelivery = Math.max(0, FREE_DELIVERY_THRESHOLD - itemsPrice);
+    const finalPrice = Math.max(0, itemsPrice + effectiveDeliveryFee - couponDiscount);
 
-    const deliveryFee = itemsPrice > 0 ? 25000 : 0;
-    const minOrderForFreeDelivery = 150000;
-    const remainingForFreeDelivery = minOrderForFreeDelivery - itemsPrice;
-
-    const finalPrice = Math.max(0, itemsPrice + deliveryFee - couponDiscount);
-    const isCartEmpty = !cart || cart.length === 0;
-
-    // ---- قفل اسکرول و مدیریت کلید Esc ----
     useEffect(() => {
         if (!isOpen) return;
-
         document.body.style.overflow = 'hidden';
 
         const handleKeyDown = (e) => {
@@ -50,181 +52,187 @@ export default function CartDrawer({
         window.addEventListener('keydown', handleKeyDown);
 
         return () => {
-            document.body.style.overflow = 'unset';
+            document.body.style.overflow = '';
             window.removeEventListener('keydown', handleKeyDown);
         };
     }, [isOpen, onClose]);
 
-    // ---- هندلرها ----
     const handleApplyCoupon = (e) => {
         e.preventDefault();
-        if (!couponCode.trim()) return;
+        const code = couponCode.trim().toUpperCase();
+        if (!code) {
+            setCouponFeedback({ type: 'error', text: 'کد تخفیف را وارد کنید.' });
+            return;
+        }
 
-        setIsValidatingCoupon(true);
-        setTimeout(() => {
-            setIsValidatingCoupon(false);
-            if (couponCode.toUpperCase() === 'SNAP20') {
-                setCouponDiscount(20000);
-                setIsCouponApplied(true);
-                alert('کد تخفیف با موفقیت اعمال شد.');
-            } else {
-                alert('کد تخفیف معتبر نیست.');
-            }
-        }, 700);
+        if (code === 'SNAP20') {
+            setCouponDiscount(20000);
+            setIsCouponApplied(true);
+            setCouponFeedback({ type: 'success', text: 'کد تخفیف ۲۰٬۰۰۰ تومانی اعمال شد.' });
+        } else {
+            setCouponFeedback({ type: 'error', text: 'کد تخفیف معتبر نیست. (کد تست: SNAP20)' });
+        }
     };
 
-    const handleCheckoutSubmit = () => {
-        if (isSubmitting) return;
-        setIsSubmitting(true);
-
-        setTimeout(() => {
-            setIsSubmitting(false);
-            if (onGoToCheckout) onGoToCheckout({ notes: itemNotes, discount: couponDiscount });
-            onClose();
-        }, 1500);
+    const handleRemoveItemCompletely = (item) => {
+        for (let i = 0; i < item.count; i += 1) {
+            onRemove(item.id);
+        }
     };
 
-    const isDifferentRestaurant = restaurant && currentRestaurantId && restaurant.id !== currentRestaurantId;
+    if (!isOpen) return null;
 
     return (
-        <>
-            {/* Overlay پس‌زمینه */}
-            <div
-                onClick={onClose}
-                className={`fixed inset-0 bg-black/40 z-50 transition-opacity duration-300 ease-in-out ${
-                    isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-                }`}
-            />
+        <div
+            className="fixed inset-0 z-50 flex justify-end"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cart-drawer-title"
+            dir="rtl"
+        >
+            <div className="fixed inset-0 bg-ink/60" onClick={onClose} />
 
-            {/* بدنه دراور */}
-            <div
-                className={`fixed top-0 left-0 h-full w-full sm:w-[440px] bg-white z-50 shadow-2xl flex flex-col transition-transform duration-300 ease-out transform ${
-                    isOpen ? 'translate-x-0' : '-translate-x-full'
-                }`}
-                dir="rtl"
-            >
+            <aside className="relative z-10 h-full w-full sm:w-[430px] bg-surface border-r-2 border-ink flex flex-col">
                 {/* هدر */}
-                <div className="p-5 border-b border-gray-100 flex items-center justify-between bg-white shrink-0">
-                    <div className="flex items-center gap-2">
-                        <div className="relative">
-                            <ShoppingBag size={20} className="text-brand-pink" />
-                            {totalItemsCount > 0 && (
-                                <span className="absolute -top-2 -left-2 bg-brand-pink text-white text-[10px] font-black w-4 h-4 rounded-full flex items-center justify-center">
-                                    {totalItemsCount}
-                                </span>
-                            )}
-                        </div>
-                        <h2 className="font-black text-base text-gray-900">سبد خرید شما</h2>
+                <div className="p-4 border-b-2 border-ink flex items-center justify-between bg-canvas shrink-0">
+                    <div className="flex items-center gap-2.5">
+                        <ShoppingBag size={20} className="text-accent" aria-hidden="true" />
+                        <h2 id="cart-drawer-title" className="font-black text-base text-ink">
+                            سبد خرید ({totalItemsCount})
+                        </h2>
                     </div>
                     <button
+                        type="button"
                         onClick={onClose}
-                        className="p-2 hover:bg-gray-50 rounded-xl text-gray-400 hover:text-gray-900 transition-colors cursor-pointer"
+                        aria-label="بستن سبد خرید"
+                        className="min-w-[44px] min-h-[44px] rounded-lg border-2 border-ink bg-surface hover:bg-surface-muted flex items-center justify-center text-ink"
                     >
-                        <X size={20} />
+                        <X size={18} aria-hidden="true" />
                     </button>
                 </div>
 
-                {/* هشدار تغییر رستوران */}
-                {isOpen && isDifferentRestaurant && !isCartEmpty && (
-                    <div className="bg-amber-50 border-b border-amber-100 px-5 py-2.5 flex items-center gap-2 text-[11px] font-bold text-amber-800">
-                        <AlertTriangle size={14} className="shrink-0 text-amber-600" />
-                        <span>افزودن آیتم جدید، سبد خرید قبلی از «{restaurant.name}» را پاک می‌کند.</span>
-                    </div>
-                )}
-
                 {/* وضعیت ارسال رایگان */}
                 {!isCartEmpty && (
-                    <div className="bg-gray-50 border-b border-gray-100 px-5 py-2.5 text-center text-[11px] font-bold text-gray-600">
-                        {remainingForFreeDelivery > 0 ? (
-                            <span>هنوز <strong className="text-brand-pink">{remainingForFreeDelivery.toLocaleString()} تومان</strong> دیگر تا ارسال رایگان فاصله دارید.</span>
+                    <div className="px-4 py-2.5 border-b-2 border-ink bg-mustard/25 text-xs font-extrabold text-ink text-center">
+                        {isFreeDelivery ? (
+                            <span className="text-success">ارسال این سفارش رایگان شد.</span>
                         ) : (
-                            <span className="text-emerald-600">🎉 سفارش شما واجد شرایط ارسال رایگان شد!</span>
+                            <span>
+                                <strong className="text-accent">{remainingForFreeDelivery.toLocaleString()} تومان</strong> تا ارسال رایگان باقی مانده است.
+                            </span>
                         )}
                     </div>
                 )}
 
                 {/* لیست آیتم‌ها */}
-                <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-canvas">
                     {isCartEmpty ? (
-                        <div className="h-full flex flex-col items-center justify-center text-center text-gray-400 space-y-3">
-                            <span className="text-4xl">🛒</span>
-                            <p className="text-xs font-bold">سبد خرید شما در حال حاضر خالی است.</p>
+                        <div className="h-full flex flex-col items-center justify-center text-center space-y-2 py-12">
+                            <ShoppingBag size={32} className="text-ink-muted" aria-hidden="true" />
+                            <p className="text-sm font-black text-ink">سبد خرید شما خالی است.</p>
+                            <p className="text-xs font-bold text-ink-muted">
+                                از منوی رستوران غذای دلخواهت را اضافه کن.
+                            </p>
                         </div>
                     ) : (
                         <>
                             {restaurant && (
-                                <div className="bg-gray-50 p-3 rounded-2xl border border-gray-100 text-xs font-black text-gray-700 mb-2">
-                                    سفارش از: {restaurant.name}
+                                <div className="bg-surface border-2 border-ink rounded-lg px-3.5 py-2.5 text-xs font-black text-ink">
+                                    رستوران: {restaurant.name}
                                 </div>
                             )}
 
                             {cart.map((item) => (
-                                <div key={item.id} className="p-3 rounded-2xl border border-gray-50 hover:border-gray-100 bg-white transition-all">
+                                <div
+                                    key={item.id}
+                                    className="bg-surface border-2 border-ink rounded-lg p-3.5 space-y-3 shadow-[2px_2px_0_#111111]"
+                                >
                                     <div className="flex items-start justify-between gap-3">
-                                        <div className="flex items-start gap-3">
+                                        <div className="flex items-start gap-3 min-w-0">
                                             <img
-                                                src={item.image || 'https://via.placeholder.com/150?text=Food'}
+                                                src={item.image}
                                                 alt={item.name}
-                                                onError={(e) => {
-                                                    e.target.src = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24' fill='none' stroke='%23db2777' stroke-width='2'><rect width='18' height='18' x='3' y='3' rx='2'/><path d='M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/><circle cx='9' cy='9' r='2'/></svg>";
-                                                }}
-                                                className="w-14 h-14 rounded-xl object-cover bg-gray-50 shrink-0 border border-gray-100"
+                                                width="56"
+                                                height="56"
+                                                className="w-14 h-14 rounded-md object-cover border-2 border-ink shrink-0 bg-surface-muted"
                                             />
-                                            <div>
-                                                <h4 className="font-black text-xs text-gray-900">{item.name}</h4>
-                                                {item.options && item.options.length > 0 && (
-                                                    <p className="text-[10px] font-medium text-brand-pink/80 mt-0.5">
-                                                        مخلفات: {item.options.join(' + ')}
-                                                    </p>
-                                                )}
-                                                <span className="text-[11px] font-black text-gray-500 block mt-1">
+                                            <div className="min-w-0">
+                                                <h3 className="font-black text-xs text-ink truncate">
+                                                    {item.name}
+                                                </h3>
+                                                <p className="text-xs font-extrabold text-accent mt-1">
                                                     {(item.price * item.count).toLocaleString()} تومان
-                                                </span>
+                                                </p>
                                             </div>
                                         </div>
 
-                                        <div className="flex flex-col items-end gap-2">
-                                            <div className="flex items-center gap-2 bg-brand-pink/5 border border-brand-pink/10 px-2 py-1 rounded-xl text-brand-pink text-xs select-none">
-                                                <button onClick={() => onAdd(item)} className="cursor-pointer font-bold hover:scale-110 transition-transform"><Plus size={12} /></button>
-                                                <span className="font-black text-gray-800 w-4 text-center">{item.count}</span>
-                                                <button onClick={() => onRemove(item.id)} className="cursor-pointer font-bold hover:scale-110 transition-transform"><Minus size={12} /></button>
+                                        <div className="flex flex-col items-end gap-2 shrink-0">
+                                            <div className="flex items-center gap-1 bg-canvas border-2 border-ink rounded-md p-0.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onAdd(item)}
+                                                    aria-label={`افزایش تعداد ${item.name}`}
+                                                    className="w-7 h-7 flex items-center justify-center rounded bg-ink text-white"
+                                                >
+                                                    <Plus size={12} aria-hidden="true" />
+                                                </button>
+                                                <span className="font-mono font-bold text-xs w-5 text-center text-ink">
+                                                    {item.count}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onRemove(item.id)}
+                                                    aria-label={`کاهش تعداد ${item.name}`}
+                                                    className="w-7 h-7 flex items-center justify-center rounded bg-surface border border-ink text-ink"
+                                                >
+                                                    <Minus size={12} aria-hidden="true" />
+                                                </button>
                                             </div>
 
-                                            {/* دکمه سطل زباله اصلاح شده برای حذف کامل یک‌جا */}
                                             <button
-                                                onClick={() => {
-                                                    for (let i = 0; i < item.count; i++) {
-                                                        onRemove(item.id);
-                                                    }
-                                                }}
-                                                className="text-gray-300 hover:text-rose-600 transition-colors p-1 cursor-pointer"
-                                                title="حذف کامل از سبد"
+                                                type="button"
+                                                onClick={() => handleRemoveItemCompletely(item)}
+                                                aria-label={`حذف کامل ${item.name} از سبد`}
+                                                className="text-ink-muted hover:text-accent p-1"
                                             >
-                                                <Trash2 size={13} />
+                                                <Trash2 size={14} aria-hidden="true" />
                                             </button>
                                         </div>
                                     </div>
 
                                     {/* یادداشت آیتم */}
-                                    <div className="mt-2 pt-2 border-t border-dashed border-gray-50">
+                                    <div className="pt-2 border-t border-surface-muted">
                                         {activeNoteId === item.id ? (
-                                            <div className="flex gap-2 items-center">
+                                            <div className="flex gap-2">
                                                 <input
                                                     type="text"
-                                                    placeholder="توضیحات سفارش..."
+                                                    placeholder="یادداشت برای آشپزخانه..."
                                                     value={itemNotes[item.id] || ''}
-                                                    onChange={(e) => setItemNotes({...itemNotes, [item.id]: e.target.value})}
-                                                    className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 text-[11px] font-bold outline-none focus:border-brand-pink"
+                                                    onChange={(e) =>
+                                                        setItemNotes({ ...itemNotes, [item.id]: e.target.value })
+                                                    }
+                                                    className="flex-1 bg-canvas border-2 border-ink rounded-md px-2.5 py-1.5 text-xs font-bold text-ink"
                                                 />
-                                                <button onClick={() => setActiveNoteId(null)} className="text-[10px] font-black text-brand-pink bg-pink-50 px-2 py-1 rounded-md">ثبت</button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setActiveNoteId(null)}
+                                                    className="bg-ink text-white text-xs font-black px-3 rounded-md"
+                                                >
+                                                    ثبت
+                                                </button>
                                             </div>
                                         ) : (
                                             <button
+                                                type="button"
                                                 onClick={() => setActiveNoteId(item.id)}
-                                                className="text-[10px] text-gray-400 font-bold flex items-center gap-1 hover:text-brand-pink transition-colors"
+                                                className="text-[11px] font-bold text-ink-muted hover:text-accent inline-flex items-center gap-1.5"
                                             >
-                                                <MessageSquare size={11} />
-                                                <span>{itemNotes[item.id] ? `یادداشت: ${itemNotes[item.id]}` : 'افزودن یادداشت به این آیتم'}</span>
+                                                <MessageSquare size={12} aria-hidden="true" />
+                                                <span>
+                                                    {itemNotes[item.id]
+                                                        ? `یادداشت: ${itemNotes[item.id]}`
+                                                        : 'افزودن یادداشت'}
+                                                </span>
                                             </button>
                                         )}
                                     </div>
@@ -236,74 +244,87 @@ export default function CartDrawer({
 
                 {/* فوتر مالی */}
                 {!isCartEmpty && (
-                    <div className="p-5 border-t border-gray-100 bg-gray-50/70 space-y-4 shrink-0">
-                        <form onSubmit={handleApplyCoupon} className="flex gap-2">
-                            <input
-                                type="text"
-                                placeholder="کد تخفیف (تست: SNAP20)"
-                                value={couponCode}
-                                disabled={isCouponApplied || isValidatingCoupon}
-                                onChange={(e) => setCouponCode(e.target.value)}
-                                className="flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-brand-pink disabled:bg-gray-100"
-                            />
-                            <button
-                                type="submit"
-                                disabled={isCouponApplied || isValidatingCoupon}
-                                className="bg-gray-900 hover:bg-gray-800 text-white font-black text-xs px-4 rounded-xl transition-all disabled:bg-gray-300 min-w-[70px]"
-                            >
-                                {isValidatingCoupon ? <Loader2 size={14} className="animate-spin mx-auto" /> : 'اعمال'}
-                            </button>
+                    <div className="p-4 border-t-2 border-ink bg-surface space-y-4 shrink-0">
+                        <form onSubmit={handleApplyCoupon} className="space-y-2">
+                            <div className="flex gap-2">
+                                <input
+                                    type="text"
+                                    placeholder="کد تخفیف (تست: SNAP20)"
+                                    value={couponCode}
+                                    disabled={isCouponApplied}
+                                    onChange={(e) => setCouponCode(e.target.value)}
+                                    className="flex-1 bg-canvas border-2 border-ink rounded-lg px-3 py-2 text-xs font-bold text-ink uppercase disabled:opacity-50"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={isCouponApplied}
+                                    className="kitchen-btn bg-ink text-white text-xs font-black px-4 min-h-[42px] disabled:opacity-40"
+                                >
+                                    {isCouponApplied ? 'اعمال شد' : 'اعمال'}
+                                </button>
+                            </div>
+                            {couponFeedback.text && (
+                                <p
+                                    role={couponFeedback.type === 'error' ? 'alert' : 'status'}
+                                    className={`text-[11px] font-bold flex items-center gap-1.5 ${
+                                        couponFeedback.type === 'error' ? 'text-accent' : 'text-success'
+                                    }`}
+                                >
+                                    {couponFeedback.type === 'error' ? (
+                                        <AlertCircle size={13} aria-hidden="true" />
+                                    ) : (
+                                        <CheckCircle2 size={13} aria-hidden="true" />
+                                    )}
+                                    <span>{couponFeedback.text}</span>
+                                </p>
+                            )}
                         </form>
 
-                        <div className="space-y-2 text-xs font-bold text-gray-500 border-b border-gray-200/60 pb-3">
+                        <div className="space-y-1.5 text-xs font-bold text-ink-muted border-b-2 border-surface-muted pb-3">
                             <div className="flex justify-between">
-                                <span>جمع محصولات:</span>
-                                <span className="text-gray-900">{itemsPrice.toLocaleString()} تومان</span>
+                                <span>جمع غذاها</span>
+                                <span className="text-ink">{itemsPrice.toLocaleString()} تومان</span>
                             </div>
                             <div className="flex justify-between">
-                                <span>هزینه ارسال:</span>
-                                <span className="text-gray-900">{itemsPrice >= minOrderForFreeDelivery ? 'رایگان' : `${deliveryFee.toLocaleString()} تومان`}</span>
+                                <span>هزینه ارسال</span>
+                                <span className={isFreeDelivery ? 'text-success font-black' : 'text-ink'}>
+                                    {isFreeDelivery ? 'رایگان' : `${effectiveDeliveryFee.toLocaleString()} تومان`}
+                                </span>
                             </div>
                             {couponDiscount > 0 && (
-                                <div className="flex justify-between text-emerald-600">
-                                    <span>سود شما از تخفیف:</span>
+                                <div className="flex justify-between text-success font-black">
+                                    <span>تخفیف</span>
                                     <span>{couponDiscount.toLocaleString()} - تومان</span>
                                 </div>
                             )}
                         </div>
 
-                        <div className="flex items-center justify-between text-sm font-black text-gray-900">
-                            <span>مبلغ نهایی پرداختی:</span>
-                            <span className="text-brand-pink text-lg">{finalPrice.toLocaleString()} تومان</span>
+                        <div className="flex items-center justify-between text-sm font-black text-ink">
+                            <span>مبلغ قابل پرداخت</span>
+                            <span className="text-base text-accent">{finalPrice.toLocaleString()} تومان</span>
                         </div>
 
                         {user ? (
                             <button
-                                onClick={handleCheckoutSubmit}
-                                disabled={isSubmitting}
-                                className="w-full bg-brand-pink hover:bg-pink-600 text-white font-black text-xs py-4 rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:bg-pink-400"
+                                type="button"
+                                onClick={() => onGoToCheckout && onGoToCheckout({ notes: itemNotes, discount: couponDiscount })}
+                                className="kitchen-btn w-full bg-accent hover:bg-accent-hover text-white font-black text-xs py-3.5 min-h-[48px] flex items-center justify-center gap-2"
                             >
-                                {isSubmitting ? (
-                                    <Loader2 size={16} className="animate-spin" />
-                                ) : (
-                                    <>
-                                        <CreditCard size={15} />
-                                        <span>ثبت نهایی و تسویه حساب</span>
-                                        <ArrowLeft size={14} className="mr-auto" />
-                                    </>
-                                )}
+                                <CreditCard size={16} aria-hidden="true" />
+                                <span>ادامه و تسویه حساب</span>
                             </button>
                         ) : (
                             <button
+                                type="button"
                                 onClick={onOpenAuth}
-                                className="w-full bg-gray-900 hover:bg-gray-800 text-white font-black text-xs py-4 rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                                className="kitchen-btn w-full bg-ink text-white font-black text-xs py-3.5 min-h-[48px]"
                             >
-                                <span>برای ثبت سفارش ابتدا وارد شوید</span>
+                                ورود به حساب برای ثبت سفارش
                             </button>
                         )}
                     </div>
                 )}
-            </div>
-        </>
+            </aside>
+        </div>
     );
 }
